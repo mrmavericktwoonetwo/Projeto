@@ -1,0 +1,44 @@
+# Orquestra os 3 serviços: banco (PostgreSQL), backend (FastAPI) e frontend (Streamlit).
+# Sobe tudo com: docker compose up --build
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: clinica_db
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    volumes:
+      - dados_pg:/var/lib/postgresql/data            # persistência: dados sobrevivem a reinícios
+      - ./backend/init.sql:/docker-entrypoint-initdb.d/init.sql   # cria tabelas + seed na 1ª subida
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    container_name: clinica_backend
+    environment:
+      DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy        # backend só sobe depois que o banco está pronto
+
+  frontend:
+    build: ./frontend
+    container_name: clinica_frontend
+    environment:
+      API_URL: http://backend:8000          # rede interna: chama o backend pelo NOME do serviço
+    ports:
+      - "8501:8501"
+    depends_on:
+      - backend
+
+volumes:
+  dados_pg:
